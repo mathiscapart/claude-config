@@ -7,7 +7,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Reading, Slice } from '../types'
-import { bandsFile, parseOrder, stackBands } from './bands'
+import { bandsFile, orderRows, parseOrder, stackBands } from './bands'
 
 const MIN_WIDTH = 20 // narrower than this, the bar is not drawn
 const SPLIT = '   '
@@ -115,11 +115,20 @@ export const register: Register = on => {
     )
     return stackBands(rest, 'context-bar', mine, 'below', await (bandOrder ??= readBandOrder($).catch(() => []))) // below what other mods draw, unless the band order says otherwise
   })
+
+  // Claude Code 2.1.323+: the engine stacks each plugin's row; the band order sorts them here.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    bandOrder ??= readBandOrder($).catch(() => [])
+    const rows = orderRows(e.props.rows, await bandOrder)
+    return next(rows ? { ...e, props: { ...e.props, rows } } : e)
+  })
 }
 
 // The band order file, as the claude-code-mods checklist saves it; [] on any error.
 async function readBandOrder($: EngineInterface): Promise<string[]> {
-  const file = bandsFile(await $.env.get('CLAUDE_CONFIG_DIR'), await $.env.get('HOME'))
+  // Where the checklist saves it: os.homedir() is USERPROFILE on Windows (even when HOME is set) and HOME elsewhere.
+  const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
+  const file = bandsFile(await $.env.get('CLAUDE_CONFIG_DIR'), home)
   return file && (await $.fs.exists(file)) ? parseOrder(await $.fs.read(file)) : []
 }
 
